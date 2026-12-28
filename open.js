@@ -6,7 +6,7 @@
   var text = document.getElementById("text"), form = document.getElementById("ask"), field = document.getElementById("code");
   var TYPES = ["", "image/webp", "image/jpeg", "image/png", "image/svg+xml"];
   var STORE = "preview-code", key;
-  var page = (location.search.match(/[?&]p=([0-9a-f]{10})(?:&|$)/) || [])[1] || me.getAttribute("data-page");
+  var asked = (location.search.match(/[?&]p=([0-9a-f]{10})(?:&|$)/) || [])[1];
 
   function recall() { try { return localStorage.getItem(STORE) || ""; } catch (e) { return ""; } }
   function remember(code) { try { localStorage.setItem(STORE, code); } catch (e) { /* see links() */ } }
@@ -71,9 +71,8 @@
     });
   }
 
-  function show(code, page, shell) {
+  function show(code, page, parts) {
     var doc = new DOMParser().parseFromString(new TextDecoder().decode(page), "text/html");
-    var parts = JSON.parse(new TextDecoder().decode(shell));
     return pictures(doc).then(function () {
       doc.querySelector("style[data-css]").textContent = parts.css;
       var script = doc.createElement("script");
@@ -120,10 +119,15 @@
       return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
     }).then(function (k) {
       key = k;
-      return Promise.all([load(page), load(me.getAttribute("data-shell"))]);
-    }).then(function (found) {
-      remember(code);
-      return show(code, found[0], found[1]);
+      var page = load(asked || me.getAttribute("data-page"));
+      page.catch(function () { /* counts only when the page is needed */ });
+      return load(me.getAttribute("data-shell")).then(function (raw) {
+        var parts = JSON.parse(new TextDecoder().decode(raw));
+        remember(code);
+        // The preview has moved: the same page with the same code at its new address
+        if (parts.to) return location.replace(parts.to + "index.html" + (asked ? "?p=" + asked : "") + "#k=" + code);
+        return page.then(function (html) { return show(code, html, parts); });
+      });
     }).catch(function (e) {
       if (e && e.message === "load") { ask("The page did not load. Check your connection and press Open again."); field.value = code; return; }
       forget();
